@@ -4,7 +4,7 @@
 replicaCount: 2
 image:
   repository: ghcr.io/equal-vote/bettervoting
-  tag: "sha-ba371c7"
+  tag: "sha-dcd619f"
 ingress:
   enabled: true
   annotations:
@@ -109,7 +109,6 @@ livenessProbe:
 readinessProbe:
   httpGet:
     port: 5000
-
 # Keep the two replicas on different nodes. Without this the scheduler placed
 # both on aks-agentpool-...-vmss000001 (2026-11-24), so losing that one node
 # took bettervoting.com down even with two replicas.
