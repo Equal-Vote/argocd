@@ -103,12 +103,10 @@ repoServer:
   initContainers:
     - name: install-ksops
       image: viaductoss/ksops:v4.5.1
-      command: ["/bin/sh", "-c"]
-      args:
-        - echo "Installing KSOPS...";
-          mv ksops /custom-tools/;
-          mv kustomize /custom-tools/;
-          echo "Done.";
+      # ksops v4.4.0+ images are distroless: no /bin/sh, mv, or cp. Since
+      # v4.5.0 the binary ships an `install` subcommand, which writes /custom-tools/ksops
+      # and /custom-tools/kustomize -- the same paths the mounts below expect.
+      command: ["/usr/local/bin/ksops", "install", "--with-kustomize", "/custom-tools"]
       volumeMounts:
         - mountPath: /custom-tools
           name: custom-tools
