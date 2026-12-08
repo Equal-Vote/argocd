@@ -61,10 +61,12 @@ spec:
           # tightens its RBAC between versions the old permissive binding stays in
           # force while the app still reports Synced.
           #
-          # Nothing here is a PVC. Every PersistentVolumeClaim in this cluster is
-          # created by a controller (StatefulSet volumeClaimTemplate, the CNPG
-          # operator, prometheus-operator), not by Helm, so ArgoCD manages none of
-          # them and prune cannot reach them.
+          # Prune reaches one PVC: renovate's renovate-cache, which its chart
+          # makes. It is a cache, so losing it only slows the next run. Every
+          # other PersistentVolumeClaim in this cluster is created by a controller
+          # (StatefulSet volumeClaimTemplate, the CNPG operator,
+          # prometheus-operator), not by Helm, so ArgoCD manages none of them and
+          # prune cannot reach them.
           prune: true
         retry:
           # Covers the one ordering dependency the phases used to enforce:

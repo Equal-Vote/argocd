@@ -23,7 +23,7 @@ Every app carries a `phase` label from its `config.json`:
 
 - `initial` — cert-manager, ingress-nginx, external-dns
 - `core` — argocd, loki, fluent-bit, kube-prometheus-stack
-- `post` — keycloak, postgresql, star-server, alaska-rcv, discord-bot
+- `post` — keycloak, postgresql, star-server, alaska-rcv, discord-bot, renovate
 
 These are for grouping and the ArgoCD UI. They **do not** order syncs. The
 RollingSync strategy that consumed them was removed: the only cross-app
@@ -80,9 +80,11 @@ Defined once in the ApplicationSet template at `applications/applicationset.yaml
 - `retry` (5 attempts, 15s doubling to 5m) covers the cnpg-operator → fider-db CRD
   dependency the phases used to enforce.
 - `prune: true` on all generated apps, with `PruneLast=true` so deletions happen
-  after the rest of the sync succeeds. Prune reaches **no** PVC: every
-  PersistentVolumeClaim here is made by a controller (StatefulSet
-  volumeClaimTemplate, CNPG operator, prometheus-operator), not by Helm.
+  after the rest of the sync succeeds. Prune reaches only one PVC,
+  renovate's `renovate-cache`, which Helm makes and which is a disposable
+  cache. Every other PersistentVolumeClaim here is made by a controller
+  (StatefulSet volumeClaimTemplate, CNPG operator, prometheus-operator), not
+  by Helm.
 - `syncOptions: [CreateNamespace=true, ServerSideApply=true, PruneLast=true]` on all apps
 - `argocd.argoproj.io/compare-options: ServerSideDiff=true` annotation on all apps.
   ServerSideDiff is a **compare** option, not a sync option — it is read only from

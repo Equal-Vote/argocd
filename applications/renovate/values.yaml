@@ -1,0 +1,234 @@
+# Only the chart values this app overrides. See README.md for setup.
+# vim -O <(helm show values oci://ghcr.io/renovatebot/charts/renovate --version 46.405.0) values.yaml
+
+cronjob:
+  # Hourly on weekdays, at 33 minutes past, in UTC. The chart's default is
+  # once a day at 01:00 UTC. A box ticked on a repo's dependency dashboard is
+  # acted on by the next run. README.md shows how to start a run by hand.
+  schedule: "33 * * * 1-5"
+  # Scheduled runs never overlap because of activeDeadlineSeconds. This
+  # skips the scheduled run when a run started by hand is still going.
+  concurrencyPolicy: Forbid
+  # The installation token below expires after one hour, so a run must end
+  # before it does. The deadline also covers the Job's retries.
+  activeDeadlineSeconds: 3300
+  # Renovate authenticates with a GitHub App installation token, which it
+  # cannot mint from the app's private key. This container mints one per run,
+  # so the private key never reaches the Renovate container, which runs
+  # package-manager commands from the repos it updates.
+  initContainers:
+    - name: github-app-token
+      # Keep at the chart's appVersion.
+      image: ghcr.io/renovatebot/renovate:44.210.0
+      # Signs a short-lived JWT with the app's private key, finds the app's
+      # installation on GITHUB_ACCOUNT, and exchanges the JWT for an
+      # installation token. Any GitHub error fails the Job.
+      command:
+        - node
+        - --input-type=module
+        - -e
+        - |
+          import { sign } from "node:crypto";
+          import { readFileSync, writeFileSync } from "node:fs";
+          const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+          const now = Math.floor(Date.now() / 1000);
+          const unsigned = b64({ alg: "RS256", typ: "JWT" }) + "." +
+            b64({ iat: now - 60, exp: now + 540, iss: process.env.GITHUB_APP_ID });
+          const sig = sign("sha256", Buffer.from(unsigned), readFileSync("/github-app/private-key"));
+          const jwt = `${unsigned}.${sig.toString("base64url")}`;
+          async function github(method, path) {
+            const res = await fetch(`https://api.github.com${path}`, {
+              method,
+              headers: {
+                Accept: "application/vnd.github+json",
+                Authorization: `Bearer ${jwt}`,
+                "X-GitHub-Api-Version": "2022-11-28",
+              },
+              signal: AbortSignal.timeout(30_000),
+            });
+            if (!res.ok) {
+              console.error(`${method} ${path}: GitHub returned ${res.status}: ${await res.text()}`);
+              process.exit(1);
+            }
+            return res.json();
+          }
+          const account = process.env.GITHUB_ACCOUNT.toLowerCase();
+          let installation;
+          for (let page = 1; !installation; page++) {
+            const batch = await github("GET", `/app/installations?per_page=100&page=${page}`);
+            installation = batch.find((i) => i.account.login.toLowerCase() === account);
+            if (batch.length < 100) break;
+          }
+          if (!installation) {
+            console.error(`The app has no installation on ${process.env.GITHUB_ACCOUNT}.`);
+            process.exit(1);
+          }
+          const { token } = await github("POST", `/app/installations/${installation.id}/access_tokens`);
+          writeFileSync("/run/renovate/token", token, { mode: 0o600 });
+          console.log(`Minted a token for installation ${installation.id}.`);
+      env:
+        # The App ID, which utils/create_renovate_github_app.sh writes. It's
+        # also on the GitHub App's General settings page. Neither value is
+        # secret.
+        - name: GITHUB_APP_ID
+          value: "6102856"
+        # The account whose installation Renovate works on. The token sees
+        # only the repos the app is installed on there.
+        - name: GITHUB_ACCOUNT
+          value: "Equal-Vote"
+      # Reads the private key and writes the token where Renovate reads it.
+      volumeMounts:
+        - name: github-app
+          mountPath: /github-app
+          readOnly: true
+        - name: token
+          mountPath: /run/renovate
+      # A few HTTPS requests need little.
+      resources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+        limits:
+          memory: 128Mi
+  # Hands the minted token to Renovate.
+  preCommand: |
+    RENOVATE_TOKEN="$(cat /run/renovate/token)"
+    export RENOVATE_TOKEN
+
+renovate:
+  # Mounts the config below as config.json5, so it can carry comments.
+  configIsJson5: true
+  # Global config. Repo-level options set here are the defaults for every
+  # repo the app is installed on, so repos need no renovate.json of their
+  # own. A repo that adds one overrides these.
+  config: |
+    {
+      platform: "github",
+      // The installation token sees only the Equal-Vote installation, so
+      // autodiscover covers exactly the repos the app is installed on there.
+      autodiscover: true,
+      // No onboarding PRs: Renovate works on every installed repo straight
+      // away, using only this config.
+      onboarding: false,
+      requireConfig: "optional",
+      // Keep each repo's cache and clone on the cache volume, so later runs
+      // fetch less.
+      repositoryCache: "enabled",
+      persistRepoData: true,
+
+      // --- Defaults for every repo ---
+      // Turns on the Dependency Dashboard issue, among much else.
+      extends: ["config:recommended"],
+      // Dashboard-only: a PR opens only after its box is ticked on the
+      // dashboard, except for the patch and minor updates below and
+      // security fixes.
+      dependencyDashboardApproval: true,
+      // Assigns each PR to the CODEOWNERS of the files it changes.
+      assigneesFromCodeOwners: true,
+      // A weekly refresh of every lock file, by default before 04:00 UTC on
+      // Mondays.
+      lockFileMaintenance: { enabled: true },
+      // Holds each update until the release is 7 days old, longer than the 3
+      // days Renovate's security presets use, so a malicious or pulled
+      // release is likely caught first. An update whose registry gives no
+      // release date is held until the option is removed. Security fixes
+      // skip the wait and the dashboard.
+      minimumReleaseAge: "7 days",
+      // Finds security fixes in osv.dev's database too, besides GitHub's
+      // alerts. Experimental. The database (81 MiB, 575 MiB unpacked) is
+      // kept on the cache volume and refreshed once a day.
+      osvVulnerabilityAlerts: true,
+      // Pins container images and GitHub Actions to digests, so a moved tag
+      // can't change what runs.
+      pinDigests: true,
+      // Counts Renovate's own renovate/* checks (the minimumReleaseAge wait)
+      // as passing, so an automerge PR in a repo with no CI of its own merges
+      // once the wait is over. Without this, Renovate treats a branch whose
+      // only passing checks are its own as pending and never merges it. The
+      // cost: a PR that no CI job checks merges unchecked. That includes
+      // every automerge PR in this argocd repo, which has no CI, and ArgoCD
+      // deploys whatever reaches main.
+      internalChecksAsSuccess: true,
+      packageRules: [
+        {
+          // Patch updates (x.y.Z) skip the dashboard: Renovate opens the PR
+          // on its own, once the release is 7 days old, and merges it when
+          // every status check passes.
+          matchUpdateTypes: ["patch"],
+          dependencyDashboardApproval: false,
+          automerge: true,
+        },
+        {
+          // Minor updates (x.Y.z) do the same, except from a 0.x version:
+          // semver lets a 0.Y bump break things, so those still wait on the
+          // dashboard. Same exclusion as Renovate's :automergeStableNonMajor
+          // preset.
+          matchUpdateTypes: ["minor"],
+          matchCurrentVersion: "!/^v?0\\./",
+          dependencyDashboardApproval: false,
+          automerge: true,
+        },
+        {
+          // Puts every minor and patch update in a repo into one PR, instead
+          // of one PR each. 0.x minor updates still wait on the dashboard and
+          // join the group only once approved. One update that fails CI holds
+          // up the whole PR until it's fixed or excluded. Digest pins and
+          // lock file maintenance keep their own PRs.
+          matchUpdateTypes: ["minor", "patch"],
+          groupName: "all non-major dependencies",
+          groupSlug: "all-minor-patch",
+        },
+      ],
+    }
+  persistence:
+    cache:
+      # Keeps Renovate's cache and repo clones between runs.
+      enabled: true
+      # AKS's built-in class, whose reclaimPolicy is Delete: this is a cache,
+      # so losing it only makes the next run slower, and managed-csi-retain
+      # would leave an orphaned disk behind. The PVC stays Pending, and the
+      # app Progressing, until the first run mounts it (WaitForFirstConsumer).
+      storageClass: managed-csi
+      # Go module and package caches for a large repo outgrow the chart's
+      # 512Mi, and the osv.dev database takes about 660Mi more.
+      storageSize: 2Gi
+
+# Keeps osv.dev's database on the cache volume at a fixed path, as the fluxcd
+# template does. Since Renovate 44.209.0 the default is already inside
+# cacheDir, so this only pins it.
+env:
+  OSV_OFFLINE_ROOT_DIR: /tmp/renovate/osv-offline
+
+# The image runs as uid 12021. fsGroup makes the cache volume writable for it.
+securityContext:
+  fsGroup: 12021
+
+extraVolumes:
+  # The app's private key, from secrets/renovate-secrets.enc.yaml. Only the
+  # init container mounts it.
+  - name: github-app
+    secret:
+      secretName: renovate-github-app # pragma: allowlist secret — the Secret's name, not a value
+      items:
+        - key: private-key
+          path: private-key
+  # In memory, so the token never reaches disk. The init container writes it.
+  - name: token
+    emptyDir:
+      medium: Memory
+      sizeLimit: 1Mi
+
+# Renovate only reads the token.
+extraVolumeMounts:
+  - name: token
+    mountPath: /run/renovate
+    readOnly: true
+
+# Renovate's memory grows with the size of the repos it scans. No CPU limit,
+# so a run is never throttled.
+resources:
+  requests:
+    cpu: 500m
+    memory: 1Gi
+  limits:
+    memory: 4Gi
