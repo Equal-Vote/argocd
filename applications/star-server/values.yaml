@@ -4,7 +4,7 @@
 replicaCount: 2
 image:
   repository: ghcr.io/equal-vote/bettervoting
-  tag: "sha-5f1c434"
+  tag: "sha-1912bad"
 ingress:
   enabled: true
   annotations:
