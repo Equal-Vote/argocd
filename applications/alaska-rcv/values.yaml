@@ -4,7 +4,7 @@
 replicaCount: 1
 image:
   repository: ghcr.io/equal-vote/alaska-rcv
-  tag: "sha-c57a8eb"
+  tag: "sha-d03baa0"
 ingress:
   enabled: true
   annotations:
