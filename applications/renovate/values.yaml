@@ -6,6 +6,9 @@ cronjob:
   # once a day at 01:00 UTC. A box ticked on a repo's dependency dashboard is
   # acted on by the next run. README.md shows how to start a run by hand.
   schedule: "33 * * * 1-5"
+  # Paused until 2026-12-19. Set back to false (or delete these lines) to
+  # resume scheduled runs. Runs started by hand still work while suspended.
+  suspend: true
   # Scheduled runs never overlap because of activeDeadlineSeconds. This
   # skips the scheduled run when a run started by hand is still going.
   concurrencyPolicy: Forbid
