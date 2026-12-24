@@ -11,14 +11,14 @@ ingress:
     cert-manager.io/cluster-issuer: "letsencrypt-prod"
     nginx.ingress.kubernetes.io/from-to-www-redirect: "true"
   hosts:
-    - host: realrcv.equal.vote
+    - host: realrcv.equalvote.org
       paths:
         - path: /
           pathType: ImplementationSpecific
   tls:
-    - secretName: alaska-rcv-tls
+    - secretName: realrcv-equalvote-org-tls
       hosts:
-        - realrcv.equal.vote
+        - realrcv.equalvote.org
 env: []
 service:
   port: 3000
