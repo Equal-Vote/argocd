@@ -83,6 +83,16 @@ env:
       secretKeyRef:
         name: star-server
         key: AZURE_STORAGE_CONNECTION_STRING
+  - name: STRIPE_SECRET_KEY
+    valueFrom:
+      secretKeyRef:
+        name: star-server
+        key: STRIPE_SECRET_KEY
+  - name: STRIPE_WEBHOOK_SECRET
+    valueFrom:
+      secretKeyRef:
+        name: star-server
+        key: STRIPE_WEBHOOK_SECRET
 service:
   port: 5000
 # 512Mi, up from 256Mi. Both replicas OOMKilled in the same second
