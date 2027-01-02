@@ -52,7 +52,7 @@ env:
   - name: SENDGRID_GROUP_ID
     value: "43160"
   - name: FROM_EMAIL_ADDRESS
-    value: "elections@star.vote"
+    value: "noreply@bettervoting.com"
   # Outbound email pacing (backend default is 600/min). 2026-09-24: a 26.8k-voter
   # blast at 600/min ran cleanly for 8 minutes, then Gmail rate-limited the
   # star.vote domain (421 4.7.28 "unusual rate of mail ... from your DKIM domain")
